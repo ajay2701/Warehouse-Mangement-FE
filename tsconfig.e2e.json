@@ -1,0 +1,9 @@
+{
+  // Playwright specs: Node code, plus callbacks that run inside the browser page
+  // (page.evaluate), so DOM types too. Kept apart so Node-only code can't use `window`.
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": ["playwright.config.ts", "e2e"]
+}
