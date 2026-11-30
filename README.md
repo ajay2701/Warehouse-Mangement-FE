@@ -4,17 +4,17 @@ A small warehouse management application: a 5×5 warehouse floor (A1–E5) where
 
 This repository is the **React + TypeScript UI**. The API is a separate Django REST Framework repository.
 
-> **Status:** in development. Sections marked **TODO** are filled in as features land.
-
 ## Links
 
 | What | URL |
 |---|---|
-| UI repository | TODO |
-| API repository | TODO — setup guide: [API README](TODO) |
-| Hosted UI | TODO |
-| Hosted API | TODO |
-| Browser login URL | TODO |
+| UI repository | https://github.com/ajay2701/Warehouse-Mangement-FE |
+| API repository | https://github.com/ajay2701/Warehouse-Mangement-BE — setup guide: [API README](https://github.com/ajay2701/Warehouse-Mangement-BE/blob/main/README.md) |
+| Hosted UI | https://exam.appsmaster.info |
+| Hosted API | https://exam.appsmaster.info (base URL; endpoints under `/api/`, readiness at [`/health/`](https://exam.appsmaster.info/health/)) |
+| Browser login URL | https://exam.appsmaster.info/login |
+
+The UI and API share one HTTPS origin: nginx serves the built UI and forwards `/api/` and `/health/` to the API. See the API README, "Local vs hosted".
 
 Further documentation:
 
@@ -43,7 +43,7 @@ Hosted passwords are **not** published here. For local runs, the API seed comman
 
 ## Local setup
 
-1. Start the API first (see the API README): migrate, seed, runserver.
+1. Start the API first (see the [API README](https://github.com/ajay2701/Warehouse-Mangement-BE/blob/main/README.md)): migrate, seed, runserver.
 2. Install and start the UI:
 
 ```bash
@@ -155,14 +155,19 @@ Pure logic (config, API client, token store, session, redirects, page access) un
 | 2026-11-29 | `npm run test:unit` after 8.7 | 136 passed |
 | 2026-11-30 | `npm test` after 8.8 (user admin), two back-to-back runs, `LOGIN_THROTTLE_RATE=300/min` | 65 passed, 0 failed, 0 skipped, both runs |
 | 2026-11-30 | `npm run test:unit` after 8.8 | 159 passed |
+| 2026-11-30 | Fresh clones of both repos (Node 24, Python 3.13, new SQLite file via `SQLITE_PATH`, throwaway `EVAL_*` values, `evaluation.json` settings): `migrate`, `seed_demo`, `runserver`, `npm start`, then `npm run typecheck`, `npm run test:unit`, `npm test` | Typecheck clean; unit 162 passed; Playwright **65 passed**, 0 failed, 0 skipped, 0 flaky (JSON report complete) |
+| 2026-11-30 | API `python manage.py test` on that fresh clone | 589 OK, 7 skipped (Postgres-only race tests, see the API README) |
 
 Known gaps: only Chromium is used. Changing the demo admin's own password isn't tested end to end (it would break the suite's login); the same flow is tested on a throwaway admin.
 
 ## Known limitations
 
-TODO — e.g. free-tier cold starts on the hosted API, polling-based (not push) updates.
-
+- Updates arrive by polling (the map every 3 s, the shuttle and dashboard pages every 10 s, only while the tab is visible), not push (WebSockets / SSE).
+- One token per user, shared by their devices: logging out on one device ends the session on all of them (see DESIGN.md §8).
+- The Playwright suite needs the API's `LOGIN_THROTTLE_RATE` raised (`300/min`, set in `evaluation.json`); at the default `20/min` a full run gets `429` on later logins. It runs on Chromium only, one test at a time.
+- No screen or endpoint for resizing the grid (the model and service support it), and no shuttle simulation or job queue.
+- Hosted demo: a single server with SQLite on its own disk and no automated backups (details in the API README, "Local vs hosted"). There are no cold starts.
 - The UI drops a token once its `expires_at` has passed by the device's clock. On a device whose clock is wrong by more than the token lifetime (12 h by default), login shows a message asking to fix the clock.
 - `npm run build` warns that the main JavaScript chunk is over 500 kB (588 kB, 180 kB gzipped after the redesign; mostly the UI component library). The chart library is split off and loaded only with the dashboard.
 - The user list isn't paginated: the API returns every user, which suits a warehouse's staff but not thousands of accounts. Search filters in the browser.
-- The UI uses client-side routes (`/users`, `/dashboard`, ...), so the static host must serve `index.html` for unknown paths (configured in step 9).
+- The UI uses client-side routes (`/users`, `/dashboard`, ...), so the static host must serve `index.html` for unknown paths (the hosted nginx does: `try_files $uri $uri/ /index.html`).

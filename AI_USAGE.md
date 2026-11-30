@@ -35,10 +35,8 @@
 | User admin: role/deactivate | Wrote `update_user()` (row locks + actor re-check), `GET/PATCH /api/users/<id>/` and 33 tests, including a real mutual-demotion race | Race tests run on Postgres (two admins demoting each other must leave one), repeated 5× for flakiness; SQLite exposed an overflow in `pk__in` that Postgres hid → switched to exact lookups; 5 mutations all caught |
 | User admin: password | Wrote `set_password()` (shares the lock + actor re-check helper), `POST /api/users/<id>/password/` and 24 tests | Full suite on both DBs (508); 5 mutations all caught (tokens kept, no current-password check, no strength check, similarity against the wrong user, save forgotten) |
 | Seed command | Wrote `seed_demo` (fixed sample plan through the real services, EVAL_* users, idempotent) and 32 tests that check the result through the dashboard API | Fresh-database run, then re-run: identical counts, history 2,4,5,5,7,6,6; a mutation survived (UTC date vs local date gave the same day in the test's time zone) → added tests where the local date differs from UTC; 6 of 6 mutations caught after that |
-| Backend | TODO | TODO |
 | Frontend scaffold | Hand-wrote the Vite + React + TS + Mantine scaffold, the env mapping (`config/env.ts`) and 11 unit tests | Checked current package versions and peer/engine ranges before pinning (Node 22/24 LTS, not 25); verified typecheck catches an error, the API URL is baked into the build, an invalid PORT and a busy port both stop `npm start`, and CORS allows the UI origin only. An over-broad `pkill -f vite` I ran (which could stop unrelated dev servers) was flagged; processes are now stopped by their own PID only |
 | API client | Wrote the API client, token store and 45 unit tests with a fake fetch | Ran the real client from Node against a live seeded API (wrong password, 403, bad token, 409, 400, server down) to check the fakes matched reality; 6 mutations caught (one first attempt was invalid: it failed with a ReferenceError, so I redid it); the typecheck caught a variable shadowing the client that `vite build` alone let through; corrected DESIGN §2, which still named MUI |
-| Frontend | TODO | TODO |
 | Auth and routing | Wrote the session state machine, login page, layout, route guards, the redirect check and 42 more unit tests (87 total); ran 16 mutations (all caught; one hung the run, so I added a test timeout) and a live browser check against a seeded API, which showed logout kept `?next=` (fixed) | _To fill in after review_ |
 | Playwright setup | Wrote the Playwright config, env helpers (with unit tests), fixtures and 15 end-to-end tests; ran them against a freshly seeded local API and UI (15/15, then 3 runs in a row 45/45); checked the JSON report, failure exit codes and that no password appears in logs or the bundle; ran 6 mutations of the app (all caught). A repeat run hit the login rate limit (429), which is now documented; I also removed a meaningless assertion I had first written | _To fill in after review_ |
 | Warehouse map | Chose TanStack Query for polling and wrote the map parsing/layout, map page and styles, 11 unit tests and 9 Playwright tests (incl. a load from another session, a failed refresh, other floor sizes, a phone); ran them twice in a row against a seeded API (24/24); 11 mutations all caught. Looking at screenshots showed state words cut off on a phone even though the tests passed, so I fixed the layout and added a test that catches visual truncation | _To fill in after review_ |
@@ -55,22 +53,34 @@
 | Security review: request size | Reproduced that DRF bypasses Django's body size check (it never calls `request.body`), and confirmed it in both libraries' source. Added a middleware that refuses bodies over 64 KB with 413, with 12 tests (7 failed first). The boundary test caught my own wrong message ("at most 0 KB"), which I fixed. Full suite 576 OK; attacked a real gunicorn server with oversized, chunked and understated-length bodies | _To fill in after review_ |
 | Security review: shared rate-limit counters | Measured on real gunicorn that 3 workers allowed 60 attempts instead of 20, and that a restart reset the count. Moved the counters to Django's database cache, created by a migration so `migrate` stays the only setup step. 5 tests, including two real processes sharing one database; all failed first. 581 OK on SQLite and on Postgres. I also measured and documented a small overshoot under parallel bursts | _To fill in after review_ |
 | Security review: login renewal | Found while documenting #4 that a re-login didn't renew the token (5-minute sessions possible) and confirmed it. Fixed with TDD; one of my tests couldn't fail at first and I rewrote it. Reviewing my own fix, I found a logout race that caused a 500, reproduced it with a test, and fixed it. 588 OK; stress test on real gunicorn + Postgres with no errors | _To fill in after review_ |
-| Tests | TODO | TODO |
-| Deployment | TODO | TODO |
+| Fresh-clone evaluation run | Cloned both repositories at the submitted commits and ran the evaluator's steps on a new SQLite file with throwaway `EVAL_*` values (Node 24, Python 3.13): migrate, seed, both servers, typecheck, 162 unit tests, Playwright 65/65. The API suite had 1 failure that never showed in my working copy: two settings tests sent requests in a fresh process without `SQLITE_PATH`, so they used `backend/db.sqlite3` (my own data locally; an empty new file on a clone → "no such table"). Fixed with TDD (the new check failed first, naming `backend/db.sqlite3`), each such process now gets its own migrated temp database; 589 OK on the clone with no stray file; 2 mutations caught | Reviewed the diff; committed and pushed it |
+| Deployment | Set up the AWS EC2 server over SSH: nginx (built UI + proxy for `/api/` and `/health/`), gunicorn under systemd as its own user, Python 3.13 via uv (the OS has 3.14), Node 24 (arm64), SQLite on the server's disk, a server-only env file with generated secrets and demo passwords, a Let's Encrypt certificate, and a `wms-deploy` script. First attempts failed twice (x64 Node on an arm64 server; `sudo` dropping the env file's variables) and were fixed. Checked over public HTTPS: each demo role logs in with its role, 401 without a token, 403 for a technician on the dashboard, deep links, HTTP → HTTPS, CORS for the site's origin only, `check --deploy` clean, certificate renewal dry run | Gave the server and domain; ran `sudo wms-deploy` after pushing; checked the deployed commit matches the submitted one |
 
 ## How outputs were checked
 
-TODO — e.g.:
-
-- running migrations and the seed command on a fresh SQLite file, twice, to confirm idempotency
-- manual API calls per role to confirm 401/403 responses
-- running the Playwright suite
-- reading generated code module by module before accepting it
+- **Tests that fail first.** For every bug fix and security finding, the regression test was run before the fix to confirm it failed for the expected reason (rows above give the counts).
+- **Mutation checks.** Deliberately breaking the code (removing a check, pointing a permission at the wrong capability, slowing polling) to confirm a test catches it. Tests that let a mutation survive were tightened.
+- **Running the real thing, not only the tests.** curl against a live API per role (401/403/409), a real gunicorn server for production settings and attacks, screenshots on desktop and phone sizes, and real SQL (`sqlmigrate`, query counts).
+- **Two databases.** The backend suite on SQLite and on a local Postgres, where the race tests run.
+- **Fresh setups.** `migrate` + `seed_demo` on a new database, re-run to confirm nothing is duplicated, and a final run from fresh clones of both repositories at the submitted commits.
+- **Repeat runs.** The Playwright suite twice in a row on the same database, to catch tests that depend on leftovers.
+- **Reading the code** module by module, and checking the brief's wording against each endpoint.
 
 ## Concrete corrections
 
-TODO — list specific cases where AI output was wrong or changed, and how you found them.
+Cases where the AI's output was wrong and was changed (details in the table above):
+
+- A guard was added on a wrong assumption (Django already rejects out-of-range ids); a mutation showed it did nothing, so it was removed.
+- A wrong diagnosis: a "fast Escape" race blamed on the app was the test pressing Escape too early. The app change was reverted and the test fixed.
+- Tests that couldn't fail: an own-password test that couldn't detect the current password not being sent, two phone layout checks that missed real clipping, a login-renewal test whose helper set an absolute age. Each was rewritten and shown to fail on the broken code.
+- A test that caught its mutant only by timing luck (1 in 4) was made deterministic.
+- A seed mutation survived because UTC and local dates matched in the test's time zone; tests with a differing local date were added.
+- An over-broad `pkill -f vite` could have stopped unrelated dev servers; processes are now stopped by their own PID.
+- The settings tests' fresh processes used the developer's `db.sqlite3`; this only showed up on a fresh clone (see "Fresh-clone evaluation run").
 
 ## Remaining uncertainty
 
-TODO
+- Under a parallel burst the login rate limit can let a few extra attempts through (measured: 24 of 60 instead of 20), because DRF reads and then writes the counter.
+- Another device's UI logs itself out at the `expires_at` it saved, although the API would accept its token for longer after a re-login elsewhere renewed it.
+- Only Chromium is tested.
+- The hosted demo is one server with SQLite and no automated backups.

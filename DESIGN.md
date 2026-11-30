@@ -283,4 +283,7 @@ What changes as the system grows:
 - An API and UI for resizing the grid. The data model and service support it; there is no screen yet.
 - Shuttle simulation and job queueing.
 - Push updates (WebSockets / SSE) instead of polling.
-- TODO — finalize this list after implementation.
+- Separate tokens per device, with a "sign out everywhere" action (see §8).
+- An atomic login-attempt counter: under a parallel burst the rate limit can let a few extra attempts through, because DRF reads and then writes the counter.
+- Automated backups of the hosted SQLite file, or a managed Postgres database.
+- Pagination for the user list.
